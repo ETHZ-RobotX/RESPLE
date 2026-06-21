@@ -425,6 +425,7 @@ Mapping(rclcpp::Node::SharedPtr &nh, std::vector<MappingBase<pcl::PointXYZINorma
         opt_old_path.header.frame_id = odom_id;
         vis_maps = mappings;
         pub_odom = nh->create_publisher<nav_msgs::msg::Odometry>("odometry", 500);
+        pub_state_est = nh->create_publisher<nav_msgs::msg::Odometry>("/state_estimation", 500);
         br = std::make_shared<tf2_ros::TransformBroadcaster>(nh);
     }
 
@@ -469,6 +470,7 @@ private:
     rclcpp::Subscription<estimate_msgs::msg::Estimate>::SharedPtr sub_est;
     rclcpp::Subscription<std_msgs::msg::Int64>::SharedPtr sub_start;
     rclcpp::Publisher<nav_msgs::msg::Odometry>::SharedPtr pub_odom;
+    rclcpp::Publisher<nav_msgs::msg::Odometry>::SharedPtr pub_state_est;
     nav_msgs::msg::Path opt_old_path;
     rclcpp::Publisher<sensor_msgs::msg::PointCloud>::SharedPtr pub_knots;
     rclcpp::Publisher<nav_msgs::msg::Path>::SharedPtr pub_path;
@@ -529,7 +531,42 @@ private:
         odom_msg.header.frame_id = odom_id;
         odom_msg.child_frame_id = frame_id;
         odom_msg.pose.pose = odom_pose.pose;
-        pub_odom->publish(odom_msg);      
+        pub_odom->publish(odom_msg);
+
+        // Publish /state_estimation with pose transformed from body (IMU/lidar)
+        // to base_link frame. Rotation matches DLIO baselink2lidar extrinsics.
+        {
+            static const Eigen::Matrix3d R_body2bl =
+                (Eigen::Matrix3d() << 0, 1, 0, 0, 0, 1, 1, 0, 0).finished();
+            static const Eigen::Quaterniond q_body2bl(R_body2bl);
+            static const Eigen::Vector3d t_body2bl =
+                -R_body2bl * Eigen::Vector3d(0.33767, 0.0, 0.08134);
+
+            Eigen::Quaterniond q_wb(odom_pose.pose.orientation.w,
+                                    odom_pose.pose.orientation.x,
+                                    odom_pose.pose.orientation.y,
+                                    odom_pose.pose.orientation.z);
+            Eigen::Vector3d p_wb(odom_pose.pose.position.x,
+                                  odom_pose.pose.position.y,
+                                  odom_pose.pose.position.z);
+
+            Eigen::Quaterniond q_w_bl = q_wb * q_body2bl;
+            Eigen::Vector3d p_w_bl = p_wb + q_wb.toRotationMatrix() * t_body2bl;
+
+            nav_msgs::msg::Odometry state_est_msg;
+            state_est_msg.header.stamp = odom_msg.header.stamp;
+            state_est_msg.header.frame_id = "map";
+            state_est_msg.child_frame_id = "base_link";
+            state_est_msg.pose.pose.position.x = p_w_bl.x();
+            state_est_msg.pose.pose.position.y = p_w_bl.y();
+            state_est_msg.pose.pose.position.z = p_w_bl.z();
+            state_est_msg.pose.pose.orientation.w = q_w_bl.w();
+            state_est_msg.pose.pose.orientation.x = q_w_bl.x();
+            state_est_msg.pose.pose.orientation.y = q_w_bl.y();
+            state_est_msg.pose.pose.orientation.z = q_w_bl.z();
+            pub_state_est->publish(state_est_msg);
+        }
+
         geometry_msgs::msg::TransformStamped transformStamped;
         transformStamped.header.stamp = odom_msg.header.stamp;
         transformStamped.header.frame_id = odom_id;

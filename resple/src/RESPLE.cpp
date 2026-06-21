@@ -45,6 +45,7 @@ public:
         pub_est = nh->create_publisher<estimate_msgs::msg::Estimate>("est_window", 50);
         pub_start_time = nh->create_publisher<std_msgs::msg::Int64>("start_time", 50);
         pub_cur_scan = nh->create_publisher<sensor_msgs::msg::PointCloud2>("current_scan", 2);
+        pub_registered_scan = nh->create_publisher<sensor_msgs::msg::PointCloud2>("/registered_scan", 2);
         br = std::make_shared<tf2_ros::TransformBroadcaster>(nh);        
         auto lidar_names = nh->declare_parameter<std::vector<std::string>>("lidars", std::vector<std::string>());
         assert(nh->get_parameter({"lidars"}, lidar_names));
@@ -195,6 +196,7 @@ private:
     rclcpp::Subscription<sensor_msgs::msg::PointCloud2>::SharedPtr sub_hesai;
     rclcpp::Subscription<sensor_msgs::msg::PointCloud2>::SharedPtr sub_livox_mid360_boxi;
     rclcpp::Publisher<sensor_msgs::msg::PointCloud2>::SharedPtr pub_cur_scan;
+    rclcpp::Publisher<sensor_msgs::msg::PointCloud2>::SharedPtr pub_registered_scan;
     rclcpp::Publisher<estimate_msgs::msg::Estimate>::SharedPtr pub_est;
     rclcpp::Publisher<std_msgs::msg::Int64>::SharedPtr pub_start_time;
     std::shared_ptr<tf2_ros::TransformBroadcaster> br;
@@ -613,6 +615,9 @@ private:
         laserCloudmsg.header.stamp = rclcpp::Time(spline->maxTimeNs());
         laserCloudmsg.header.frame_id = odom_id;
         pub_cur_scan->publish(laserCloudmsg);
+
+        laserCloudmsg.header.frame_id = "map";
+        pub_registered_scan->publish(laserCloudmsg);
     }   
 
     bool initialization()
